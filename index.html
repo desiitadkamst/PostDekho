@@ -31,6 +31,7 @@
   .link-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; background: #101018; border: 1px solid #2a2a38; border-radius: 12px; padding: 13px 14px; color: #fff; text-decoration: none; font-size: 15px; }
   .link-row .arrow { color: #7c9cff; font-size: 18px; }
   .watch-btn { display: block; width: 100%; margin-top: 14px; border: none; cursor: pointer; text-align: center; text-decoration: none; font-size: 17px; font-weight: 800; color: #fff; padding: 15px 0; border-radius: 14px; background: linear-gradient(90deg, #7c5cff, #2f9bff); }
+  .loadmore { display: block; width: calc(100% - 24px); margin: 20px 12px 0; border: none; cursor: pointer; text-align: center; font-size: 16px; font-weight: 800; color: #fff; padding: 15px 0; border-radius: 14px; background: #262633; }
   .more { padding: 20px 16px 0; font-size: 19px; font-weight: 800; }
   .more-grid { padding: 12px 12px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .thumb { position: relative; border-radius: 14px; overflow: hidden; background: #17171f; border: 1px solid #262633; cursor: pointer; }
@@ -56,6 +57,7 @@
   </div>
 
   <div class="feed" id="feed"></div>
+  <button class="loadmore" id="moreBtn" style="display:none">Aur dikhao ↓</button>
   <div class="empty" id="loading" style="display:block">Loading posts... 🔥</div>
   <div class="empty" id="empty" style="display:none">No posts yet.<br>New viral posts will appear here soon. 🔥</div>
 
@@ -70,6 +72,8 @@
   if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
 
   let POSTS = [];
+  let shown = 30;
+  let currentFilter = "";
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -143,8 +147,8 @@
     const el = document.getElementById("totalCount");
     if (el) el.textContent = POSTS.length + (POSTS.length === 1 ? " post" : " posts");
   }
-  function render(filter) {
-    const q = (filter || "").trim().toLowerCase();
+  function render() {
+    const q = currentFilter.trim().toLowerCase();
     const list = POSTS.filter(p => {
       if (!q) return true;
       const hay = ((p.title || "") + " " + (p.description || "") + " post " + (p.num ?? "") + " " + (p.id || "")).toLowerCase();
@@ -152,14 +156,23 @@
     });
     const feed = document.getElementById("feed");
     const empty = document.getElementById("empty");
+    const moreBtn = document.getElementById("moreBtn");
     updateTotal();
-    feed.innerHTML = "";
     if (!list.length) {
+      feed.innerHTML = "";
       empty.style.display = "block";
+      moreBtn.style.display = "none";
       return;
     }
     empty.style.display = "none";
-    feed.innerHTML = list.map(p => cardHtml(p)).join("");
+    // Paginated: only the first `shown` cards render, so the app opens fast.
+    feed.innerHTML = list.slice(0, shown).map(p => cardHtml(p)).join("");
+    if (list.length > shown) {
+      moreBtn.style.display = "block";
+      moreBtn.textContent = "Aur dikhao ↓ (" + (list.length - shown) + " aur post)";
+    } else {
+      moreBtn.style.display = "none";
+    }
     setupAutoplay();
   }
   function openPost(id) {
@@ -191,9 +204,10 @@
   document.getElementById("player").addEventListener("click", e => {
     if (e.target.id === "player") closePlayer();
   });
-  document.getElementById("q").addEventListener("input", e => render(e.target.value));
+  document.getElementById("q").addEventListener("input", e => { currentFilter = e.target.value; shown = 30; render(); });
+  document.getElementById("moreBtn").addEventListener("click", () => { shown += 30; render(); });
 
-  fetch("posts.json", { cache: "no-store" })
+  fetch("posts.json", { cache: "no-cache" })
     .then(r => r.json())
     .then(data => {
       document.getElementById("loading").style.display = "none";
@@ -201,12 +215,12 @@
       // Newest first: by date, then by post number (same-day posts
       // share one date, so number decides — newest post on top).
       POSTS.sort((a, b) => (new Date(b.date || 0) - new Date(a.date || 0)) || ((b.num || 0) - (a.num || 0)));
-      render("");
+      render();
     })
     .catch(() => {
       document.getElementById("loading").style.display = "none";
       POSTS = [];
-      render("");
+      render();
     });
 </script>
 </body>
