@@ -74,10 +74,6 @@
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   }
-  function fmtViews(n) {
-    n = Number(n) || 0;
-    return n.toLocaleString("en-US");
-  }
   function fmtDate(d) {
     if (!d) return "";
     const dt = new Date(d);
@@ -137,7 +133,7 @@
       '<div class="body">' +
         '<div class="pnum">Post ' + esc(postNum(p)) + '</div>' +
         '<div class="title">' + esc(p.title || "NEW VIRAL VIDEO") + '</div>' +
-        '<div class="meta">👁 ' + fmtViews(p.views) + ' views · ' + fmtDate(p.date) + '</div>' +
+        '<div class="meta">' + fmtDate(p.date) + '</div>' +
         (p.description ? '<div class="desc">' + esc(p.description) + '</div>' : '') +
         linksHtml(p) +
         '<button class="watch-btn" data-open="' + esc(p.id) + '">👀 Watch This Post Now</button>' +
@@ -173,7 +169,7 @@
     document.getElementById("playerBody").innerHTML =
       '<div class="pnum">Post ' + esc(postNum(p)) + '</div>' +
       '<div class="title">' + esc(p.title || "NEW VIRAL VIDEO") + '</div>' +
-      '<div class="meta">👁 ' + fmtViews(p.views) + ' views · ' + fmtDate(p.date) + '</div>' +
+      '<div class="meta">' + fmtDate(p.date) + '</div>' +
       (p.description ? '<div class="desc">' + esc(p.description) + '</div>' : '') +
       linksHtml(p) +
       '<a class="watch-btn" href="' + esc((p.links && p.links[0] && p.links[0].url) || p.media_url) + '" target="_blank" rel="noopener">👀 Watch This Post Now</a>';
