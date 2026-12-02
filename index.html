@@ -16,7 +16,7 @@
   .search input { flex: 1; background: none; border: none; outline: none; color: #fff; font-size: 15px; min-width: 0; }
   .search input::placeholder { color: #8a8a9a; }
   .feed { padding: 12px 12px 0; display: flex; flex-direction: column; gap: 18px; }
-  .card { background: #17171f; border: 1px solid #262633; border-radius: 18px; overflow: hidden; }
+  .card { background: #17171f; border: 1px solid #262633; border-radius: 18px; overflow: hidden; content-visibility: auto; contain-intrinsic-size: 0 480px; }
   .media { position: relative; width: 100%; background: #000; cursor: pointer; }
   .media video, .media img { display: block; width: 100%; max-height: 240px; object-fit: contain; background: #000; }
   .play-badge { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 64px; height: 64px; border-radius: 50%; background: rgba(255,255,255,.92); display: flex; align-items: center; justify-content: center; pointer-events: none; }
@@ -89,12 +89,16 @@
     const m = String(p.id || "").match(/(\d+)\s*$/);
     return m ? m[1] : "";
   }
-  function mediaTag(p, forModal, autoplay) {
+  function mediaTag(p, forModal, autoplay, eager) {
     if (p.media_type === "video") {
       if (forModal) {
         return '<video src="' + esc(p.media_url) + '" controls autoplay playsinline></video>';
       }
       if (autoplay) {
+        // First cards: load the first frame right away instead of black.
+        if (eager) {
+          return '<video src="' + esc(p.media_url) + '" autoplay preload="metadata" muted loop playsinline></video>';
+        }
         return '<video data-src="' + esc(p.media_url) + '" autoplay preload="none" muted loop playsinline></video>';
       }
       return '<video src="' + esc(p.media_url) + '" preload="metadata" playsinline muted></video>' +
@@ -112,8 +116,8 @@
     return h;
   }
   let io = null;
-  function setupAutoplay() {
-    if (io) io.disconnect();
+  function getObserver() {
+    if (io) return io;
     io = new IntersectionObserver(entries => {
       entries.forEach(en => {
         const v = en.target;
@@ -129,11 +133,22 @@
         } else { v.pause(); }
       });
     }, { threshold: [0, 0.4, 1], rootMargin: "600px 0px" });
-    document.querySelectorAll("#feed video").forEach(v => io.observe(v));
+    return io;
   }
-  function cardHtml(p) {
+  // Observe only videos not observed yet, so appending more cards never
+  // touches (or reloads) the videos already playing.
+  function observeVideos() {
+    const obs = getObserver();
+    document.querySelectorAll("#feed video").forEach(v => {
+      if (!v.dataset.obs) { v.dataset.obs = "1"; obs.observe(v); }
+    });
+  }
+  function resetObserver() {
+    if (io) { io.disconnect(); io = null; }
+  }
+  function cardHtml(p, idx) {
     return '<article class="card" data-id="' + esc(p.id) + '">' +
-      '<div class="media" data-open="' + esc(p.id) + '">' + mediaTag(p, false, true) + '</div>' +
+      '<div class="media" data-open="' + esc(p.id) + '">' + mediaTag(p, false, true, idx < 3) + '</div>' +
       '<div class="body">' +
         '<div class="pnum">Post ' + esc(postNum(p)) + '</div>' +
         '<div class="title">' + esc(p.title || "NEW VIRAL VIDEO") + '</div>' +
@@ -147,33 +162,52 @@
     const el = document.getElementById("totalCount");
     if (el) el.textContent = POSTS.length + (POSTS.length === 1 ? " post" : " posts");
   }
+  let currentList = [];
+  let renderedCount = 0;
+  function updateMoreBtn() {
+    const moreBtn = document.getElementById("moreBtn");
+    if (currentList.length > renderedCount) {
+      moreBtn.style.display = "block";
+      moreBtn.textContent = "Aur dikhao ↓ (" + (currentList.length - renderedCount) + " aur post)";
+    } else {
+      moreBtn.style.display = "none";
+    }
+  }
   function render() {
     const q = currentFilter.trim().toLowerCase();
-    const list = POSTS.filter(p => {
+    currentList = POSTS.filter(p => {
       if (!q) return true;
       const hay = ((p.title || "") + " " + (p.description || "") + " post " + (p.num ?? "") + " " + (p.id || "")).toLowerCase();
       return hay.includes(q);
     });
     const feed = document.getElementById("feed");
     const empty = document.getElementById("empty");
-    const moreBtn = document.getElementById("moreBtn");
     updateTotal();
-    if (!list.length) {
+    if (!currentList.length) {
       feed.innerHTML = "";
+      renderedCount = 0;
       empty.style.display = "block";
-      moreBtn.style.display = "none";
+      updateMoreBtn();
       return;
     }
     empty.style.display = "none";
-    // Paginated: only the first `shown` cards render, so the app opens fast.
-    feed.innerHTML = list.slice(0, shown).map(p => cardHtml(p)).join("");
-    if (list.length > shown) {
-      moreBtn.style.display = "block";
-      moreBtn.textContent = "Aur dikhao ↓ (" + (list.length - shown) + " aur post)";
-    } else {
-      moreBtn.style.display = "none";
-    }
-    setupAutoplay();
+    // Full render only on first load / search. "Load more" appends below,
+    // so videos already playing never reload or stutter.
+    renderedCount = Math.min(shown, currentList.length);
+    feed.innerHTML = currentList.slice(0, renderedCount).map((p, i) => cardHtml(p, i)).join("");
+    resetObserver();
+    observeVideos();
+    updateMoreBtn();
+  }
+  function loadMore() {
+    if (renderedCount >= currentList.length) return;
+    const next = currentList.slice(renderedCount, renderedCount + 30);
+    const startIdx = renderedCount;
+    document.getElementById("feed").insertAdjacentHTML("beforeend", next.map((p, i) => cardHtml(p, startIdx + i)).join(""));
+    renderedCount += next.length;
+    shown = renderedCount;
+    observeVideos();
+    updateMoreBtn();
   }
   function openPost(id) {
     const p = POSTS.find(x => String(x.id) === String(id));
@@ -204,8 +238,20 @@
   document.getElementById("player").addEventListener("click", e => {
     if (e.target.id === "player") closePlayer();
   });
-  document.getElementById("q").addEventListener("input", e => { currentFilter = e.target.value; shown = 30; render(); });
-  document.getElementById("moreBtn").addEventListener("click", () => { shown += 30; render(); });
+  let searchTimer = null;
+  document.getElementById("q").addEventListener("input", e => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { currentFilter = e.target.value; shown = 30; render(); }, 200);
+  });
+  document.getElementById("moreBtn").addEventListener("click", () => { loadMore(); });
+  // Infinite scroll: the next batch loads itself when the button nears the
+  // screen, so scrolling never stops. Tapping the button still works too.
+  const moreObserver = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (en.isIntersecting) loadMore();
+    });
+  }, { rootMargin: "600px 0px" });
+  moreObserver.observe(document.getElementById("moreBtn"));
 
   fetch("posts.json", { cache: "no-cache" })
     .then(r => r.json())
